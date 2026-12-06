@@ -47,7 +47,7 @@ jobs:
           test -s "$packaged/Tone1.wav"
           test -s "$packaged/Tone2.wav"
           test ! -e "$packaged/embedded.mobileprovision"
-          xcrun lipo -verify_arch arm64 "$packaged/HUDTest"
+          xcrun lipo "$packaged/HUDTest" -verify_arch arm64
           if codesign -d "$packaged" 2>/dev/null; then
             echo "Expected an unsigned application." >&2
             exit 1
