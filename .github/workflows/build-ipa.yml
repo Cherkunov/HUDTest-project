@@ -1,0 +1,67 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build for physical iPhone
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild \
+            -project HUDTest.xcodeproj \
+            -scheme HUDTest \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/HUDTestBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package and verify unsigned IPA
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/HUDTestBuild/Build/Products/Release-iphoneos/HUDTest.app"
+          stage="$RUNNER_TEMP/HUDTestIPA"
+          ipa="$GITHUB_WORKSPACE/HUDTest-unsigned.ipa"
+          mkdir -p "$stage/Payload"
+          ditto "$app" "$stage/Payload/HUDTest.app"
+
+          packaged="$stage/Payload/HUDTest.app"
+          test -x "$packaged/HUDTest"
+          test -s "$packaged/Tone1.wav"
+          test -s "$packaged/Tone2.wav"
+          test ! -e "$packaged/embedded.mobileprovision"
+          xcrun lipo -verify_arch arm64 "$packaged/HUDTest"
+          if codesign -d "$packaged" 2>/dev/null; then
+            echo "Expected an unsigned application." >&2
+            exit 1
+          fi
+
+          (cd "$stage" && zip -q -r "$ipa" Payload)
+          unzip -tq "$ipa"
+          unzip -p "$ipa" Payload/HUDTest.app/Info.plist | plutil -lint -
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: HUDTest-unsigned-IPA
+          path: HUDTest-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
